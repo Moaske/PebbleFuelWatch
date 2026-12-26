@@ -114,7 +114,6 @@
                 },
                 {
                     "file": "images/fuelwatch_app_icon.png",
-                    "menuIcon": true,
                     "name": "FUELWATCH_APP_ICON",
                     "targetPlatforms": null,
                     "type": "bitmap"
@@ -128,6 +127,13 @@
                 {
                     "file": "images/fuelwatch_dark_icon.png",
                     "name": "FUELWATCH_DARK_ICON",
+                    "targetPlatforms": null,
+                    "type": "bitmap"
+                },
+                {
+                    "file": "images/app_icon.png",
+                    "menuIcon": true,
+                    "name": "APP_ICON",
                     "targetPlatforms": null,
                     "type": "bitmap"
                 }
@@ -150,5 +156,5 @@
             "watchface": false
         }
     },
-    "version": "1.3.0"
+    "version": "1.3.2"
 }
