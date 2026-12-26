@@ -129,6 +129,27 @@ static uint8_t parse_fuel_type(const char *str) {
 }
 
 /* ----------------------------------------------------------
+   Dark mode parser
+   Clay sends a toggle as a boolean, which reaches us as an
+   integer tuple of whatever width PebbleKit chose, so go by the
+   tuple's own length rather than assuming one.
+---------------------------------------------------------- */
+static uint8_t parse_dark_mode(Tuple *t) {
+  if (!t) return 0;
+  if (t->type == TUPLE_CSTRING) {
+    const char *v = t->value->cstring;
+    if (!v) return 0;
+    return (v[0] == '1' || v[0] == 't' || v[0] == 'T' ||
+            v[0] == 'y' || v[0] == 'Y') ? 1 : 0;
+  }
+  switch (t->length) {
+    case 1:  return t->value->uint8  ? 1 : 0;
+    case 2:  return t->value->uint16 ? 1 : 0;
+    default: return t->value->int32  ? 1 : 0;
+  }
+}
+
+/* ----------------------------------------------------------
    AppMessage callbacks
 ---------------------------------------------------------- */
 static void inbox_received(DictionaryIterator *iter, void *context) {
@@ -137,6 +158,7 @@ static void inbox_received(DictionaryIterator *iter, void *context) {
   Tuple *lat_t       = dict_find(iter, MESSAGE_KEY_OWN_LAT);
   Tuple *lon_t       = dict_find(iter, MESSAGE_KEY_OWN_LON);
   Tuple *fuel_type_t = dict_find(iter, MESSAGE_KEY_FuelType);
+  Tuple *dark_mode_t = dict_find(iter, MESSAGE_KEY_DarkMode);
   Tuple *chunk_i_t   = dict_find(iter, MESSAGE_KEY_TileChunkI);
   Tuple *chunk_n_t   = dict_find(iter, MESSAGE_KEY_TileChunkN);
   Tuple *tile_data_t = dict_find(iter, MESSAGE_KEY_TileData);
@@ -199,15 +221,29 @@ static void inbox_received(DictionaryIterator *iter, void *context) {
     return;
   }
 
-  /* --- Fuel type update (from Clay settings) --- */
-  if (fuel_type_t && fuel_type_t->type == TUPLE_CSTRING) {
-    s_state.fuel_type = parse_fuel_type(fuel_type_t->value->cstring);
-    /* Remember it on the watch: the phone only pushes FuelType when the
-       user saves settings, so without this the header label would fall
-       back to E10 on every relaunch while the prices stayed correct. */
-    persist_write_int(PERSIST_KEY_FUEL_TYPE, (int32_t)s_state.fuel_type);
-    APP_LOG(APP_LOG_LEVEL_INFO, "Settings saved, fuel type: %d",
-            s_state.fuel_type);
+  /* --- Settings update (from Clay) ---
+     Clay pushes every setting together on save, and station data
+     carries none of these keys, so this branch cannot be reached by
+     an ordinary refresh and cannot loop. */
+  if ((fuel_type_t && fuel_type_t->type == TUPLE_CSTRING) || dark_mode_t) {
+    if (fuel_type_t && fuel_type_t->type == TUPLE_CSTRING) {
+      s_state.fuel_type = parse_fuel_type(fuel_type_t->value->cstring);
+      /* Remember it on the watch: the phone only pushes FuelType when
+         the user saves settings, so without this the header label
+         would fall back to E10 on every relaunch while the prices
+         stayed correct. */
+      persist_write_int(PERSIST_KEY_FUEL_TYPE, (int32_t)s_state.fuel_type);
+    }
+    if (dark_mode_t) {
+      s_state.dark_mode = parse_dark_mode(dark_mode_t);
+      persist_write_int(PERSIST_KEY_DARK_MODE, (int32_t)s_state.dark_mode);
+    }
+    APP_LOG(APP_LOG_LEVEL_INFO, "Settings saved, fuel type: %d, dark: %d",
+            s_state.fuel_type, s_state.dark_mode);
+    list_window_theme_changed();
+    /* Whatever is on top repaints itself from the new palette */
+    Window *top = window_stack_get_top_window();
+    if (top) layer_mark_dirty(window_get_root_layer(top));
     list_window_data_arrived();
     /* Always re-request: this message only arrives when the user saves
        settings, and the station count is applied phone-side, so we
@@ -255,6 +291,10 @@ static void init(void) {
   s_state.fuel_type = persist_exists(PERSIST_KEY_FUEL_TYPE)
                     ? (uint8_t)persist_read_int(PERSIST_KEY_FUEL_TYPE)
                     : FUEL_E10;
+  /* Same for the palette: the phone only sends DarkMode on a save */
+  s_state.dark_mode = persist_exists(PERSIST_KEY_DARK_MODE)
+                    ? (persist_read_int(PERSIST_KEY_DARK_MODE) ? 1 : 0)
+                    : 0;
 #ifdef PBL_PLATFORM_EMERY
   s_state.screen_w  = 200;
   s_state.screen_h  = 228;

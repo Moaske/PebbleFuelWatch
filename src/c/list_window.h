@@ -16,3 +16,6 @@ void list_window_destroy(void);
 /* Move the MenuLayer highlight to AppState.selected_index.
    Called by map_window when the user pages through stations. */
 void list_window_sync_selection(void);
+
+/* Re-apply the light/dark palette after the Clay setting changes */
+void list_window_theme_changed(void);

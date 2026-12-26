@@ -14,6 +14,7 @@
 /* Persistent storage keys (watch-side, survives app exit) */
 #define PERSIST_KEY_FUEL_LEVEL  1
 #define PERSIST_KEY_FUEL_TYPE   2
+#define PERSIST_KEY_DARK_MODE   3
 
 /* Fuel gauge: 8 steps from Empty to Full, so 9 needle positions */
 #define FUEL_LEVEL_STEPS  8
@@ -50,7 +51,9 @@
    MESSAGE_KEY_MapScreenH, MESSAGE_KEY_MapSelected,
    MESSAGE_KEY_Roads,
    MESSAGE_KEY_TileChunkI, MESSAGE_KEY_TileChunkN,
-   MESSAGE_KEY_TileData, MESSAGE_KEY_MapBW
+   MESSAGE_KEY_TileData, MESSAGE_KEY_MapBW,
+   MESSAGE_KEY_MapPadTop, MESSAGE_KEY_StationCount,
+   MESSAGE_KEY_DarkMode
 */
 
 /* Status codes */
@@ -97,6 +100,7 @@ typedef struct {
   uint8_t  status;
   uint8_t  selected_index;
   uint8_t  fuel_type;
+  uint8_t  dark_mode;    /* 0 = light, 1 = dark; see theme.h */
   int16_t  screen_w;
   int16_t  screen_h;
 } AppState;

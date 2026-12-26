@@ -20,6 +20,13 @@ module.exports = [
         ]
       },
       {
+        "type": "toggle",
+        "messageKey": "DarkMode",
+        "defaultValue": false,
+        "label": "Dark mode",
+        "description": "Light text on a black background, throughout the app and on the map."
+      },
+      {
         "type": "select",
         "messageKey": "StationCount",
         "defaultValue": "10",

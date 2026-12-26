@@ -4,10 +4,18 @@
    Responsive to screen size and platform:
      Emery  (200x228): larger custom fonts, touch handlers
      Others (144x168): smaller custom fonts, button handlers
+
+   The header is a layer of its own sitting above an inset
+   MenuLayer rather than a MenuLayer section header, so it stays
+   put while the rows scroll under it.
+
+   All colours come from theme.h, so the Clay dark mode setting
+   flips the list without any branching here.
    ============================================================= */
 
 #include <pebble.h>
 #include "station.h"
+#include "theme.h"
 #include "list_window.h"
 #include "map_window.h"
 
@@ -51,6 +59,7 @@ static GFont s_font_distance;  // distance (bold, same size as detail)
 ---------------------------------------------------------- */
 static Window    *s_window;
 static MenuLayer *s_menu_layer;
+static Layer     *s_header_layer;
 static TextLayer *s_status_layer;
 static bool       s_data_ready = false;
 
@@ -77,39 +86,20 @@ static void format_dist(char *buf, size_t len, uint32_t dist_m) {
 }
 
 /* ----------------------------------------------------------
-   MenuLayer callbacks
+   Sticky header
+   Drawn by its own layer pinned to the top of the window, so it
+   does not scroll away with the rows. The MenuLayer below is
+   inset by HEADER_HEIGHT, which means the two never overlap and
+   the scroll offset needs no correction.
 ---------------------------------------------------------- */
-
-static uint16_t get_num_sections(MenuLayer *ml, void *ctx) { return 1; }
-
-static uint16_t get_num_rows(MenuLayer *ml, uint16_t section, void *ctx) {
-  AppState *state = app_state_get();
-  if (!s_data_ready || state->status != STATUS_OK) return 0;
-  return state->count;
-}
-
-static int16_t get_row_height(MenuLayer *ml, MenuIndex *idx, void *ctx) {
-  return ROW_HEIGHT;
-}
-
-static int16_t get_header_height(MenuLayer *ml, uint16_t section, void *ctx) {
-  return HEADER_HEIGHT;
-}
-
-static void draw_header(GContext *ctx, const Layer *cell_layer,
-                        uint16_t section, void *cb_ctx) {
+static void header_update_proc(Layer *layer, GContext *ctx) {
   AppState *state  = app_state_get();
-  GRect     bounds = layer_get_bounds(cell_layer);
+  GRect     bounds = layer_get_bounds(layer);
   int16_t   w      = bounds.size.w;
 
-  /* Same header colour as map_window and gauge_window */
-#ifdef PBL_COLOR
-  graphics_context_set_fill_color(ctx, GColorCobaltBlue);
-#else
-  graphics_context_set_fill_color(ctx, GColorBlack);
-#endif
+  graphics_context_set_fill_color(ctx, theme_header_bg());
   graphics_fill_rect(ctx, bounds, 0, GCornerNone);
-  graphics_context_set_text_color(ctx, GColorWhite);
+  graphics_context_set_text_color(ctx, theme_header_fg());
 
   graphics_draw_text(ctx,
     "Nearby you:",
@@ -127,14 +117,31 @@ static void draw_header(GContext *ctx, const Layer *cell_layer,
     GTextAlignmentRight,
     NULL);
 
-  /* 1px rule along the bottom edge. The selection highlight is the
-     same blue as this header, so without it a selected first row
-     merges into the header. */
-  graphics_context_set_stroke_color(ctx, GColorBlack);
+  /* 1px rule along the bottom edge. In light mode it stops a
+     selected first row (same blue) merging into the header; in
+     dark mode on the 1-bit screens it is the only thing dividing
+     the black bar from the black page. */
+  graphics_context_set_stroke_color(ctx, theme_header_rule());
   graphics_context_set_stroke_width(ctx, 1);
   graphics_draw_line(ctx,
     GPoint(0, bounds.size.h - 1),
     GPoint(w, bounds.size.h - 1));
+}
+
+/* ----------------------------------------------------------
+   MenuLayer callbacks
+---------------------------------------------------------- */
+
+static uint16_t get_num_sections(MenuLayer *ml, void *ctx) { return 1; }
+
+static uint16_t get_num_rows(MenuLayer *ml, uint16_t section, void *ctx) {
+  AppState *state = app_state_get();
+  if (!s_data_ready || state->status != STATUS_OK) return 0;
+  return state->count;
+}
+
+static int16_t get_row_height(MenuLayer *ml, MenuIndex *idx, void *ctx) {
+  return ROW_HEIGHT;
 }
 
 static void draw_row(GContext *ctx, const Layer *cell_layer,
@@ -145,7 +152,14 @@ static void draw_row(GContext *ctx, const Layer *cell_layer,
   bool      highlight = menu_layer_is_index_selected(s_menu_layer, idx);
   int16_t   w         = bounds.size.w;
 
-  graphics_context_set_text_color(ctx, highlight ? GColorWhite : GColorBlack);
+  /* Paint the cell background here rather than leaving it to the
+     MenuLayer's own colours. On the 1-bit platforms dark mode is a
+     straight inversion, and painting it ourselves is the only way
+     to be certain which of the two available colours lands where. */
+  graphics_context_set_fill_color(ctx, highlight ? theme_sel_bg() : theme_bg());
+  graphics_fill_rect(ctx, bounds, 0, GCornerNone);
+
+  graphics_context_set_text_color(ctx, highlight ? theme_sel_fg() : theme_fg());
 
   /* Price — right-aligned, top line */
   char price_buf[12];
@@ -173,13 +187,7 @@ static void draw_row(GContext *ctx, const Layer *cell_layer,
 
   /* Separator */
   if (!highlight) {
-    GColor sep_color;
-#ifdef PBL_COLOR
-    sep_color = GColorLightGray;
-#else
-    sep_color = GColorBlack;
-#endif
-    graphics_context_set_stroke_color(ctx, sep_color);
+    graphics_context_set_stroke_color(ctx, theme_separator());
     graphics_draw_line(ctx,
       GPoint(0,             bounds.size.h - ROW_SEPARATOR_H),
       GPoint(bounds.size.w, bounds.size.h - ROW_SEPARATOR_H));
@@ -234,10 +242,35 @@ static void click_config_provider(void *context) {
 #endif
 
 /* ----------------------------------------------------------
+   Theme application
+   Called on load and again whenever the setting changes, so the
+   parts that hold a colour rather than asking for one at draw
+   time (the window, the MenuLayer, the status text) keep up.
+---------------------------------------------------------- */
+static void apply_theme(void) {
+  if (s_window) {
+    window_set_background_color(s_window, theme_bg());
+  }
+  if (s_menu_layer) {
+    menu_layer_set_normal_colors(s_menu_layer, theme_bg(), theme_fg());
+    menu_layer_set_highlight_colors(s_menu_layer, theme_sel_bg(), theme_sel_fg());
+  }
+  if (s_status_layer) {
+    text_layer_set_text_color(s_status_layer, theme_fg());
+  }
+  if (s_header_layer) {
+    layer_mark_dirty(s_header_layer);
+  }
+}
+
+/* ----------------------------------------------------------
    Status / loading text layer
 ---------------------------------------------------------- */
 static void update_status_layer(void) {
   AppState *state = app_state_get();
+
+  /* The fuel type label and the colours both live in the header */
+  apply_theme();
 
   if (s_data_ready && state->status == STATUS_OK) {
     layer_set_hidden(text_layer_get_layer(s_status_layer), true);
@@ -280,16 +313,18 @@ static void window_load(Window *window) {
   s_font_distance = fonts_load_custom_font(resource_get_handle(RESOURCE_ID_FONT_SEGOEUIB_14));
 #endif
 
-  /* MenuLayer */
-  s_menu_layer = menu_layer_create(bounds);
+  /* MenuLayer, inset below the sticky header */
+  s_menu_layer = menu_layer_create(GRect(0, HEADER_HEIGHT,
+                                         bounds.size.w,
+                                         bounds.size.h - HEADER_HEIGHT));
 
+  /* No get_header_height / draw_header: the header is its own
+     layer now, so the MenuLayer has rows and nothing else. */
 #ifdef PBL_PLATFORM_EMERY
   menu_layer_set_callbacks(s_menu_layer, NULL, (MenuLayerCallbacks){
     .get_num_sections  = get_num_sections,
     .get_num_rows      = get_num_rows,
     .get_cell_height   = get_row_height,
-    .get_header_height = get_header_height,
-    .draw_header       = draw_header,
     .draw_row          = draw_row,
     .select_click      = select_click,
   });
@@ -298,26 +333,27 @@ static void window_load(Window *window) {
     .get_num_sections  = get_num_sections,
     .get_num_rows      = get_num_rows,
     .get_cell_height   = get_row_height,
-    .get_header_height = get_header_height,
-    .draw_header       = draw_header,
     .draw_row          = draw_row,
   });
   window_set_click_config_provider(window, click_config_provider);
 #endif
 
-#ifdef PBL_COLOR
-  menu_layer_set_highlight_colors(s_menu_layer, GColorCobaltBlue, GColorWhite);
-#endif
-
-    layer_add_child(root, menu_layer_get_layer(s_menu_layer));
+  layer_add_child(root, menu_layer_get_layer(s_menu_layer));
 #ifdef PBL_PLATFORM_EMERY
   menu_layer_set_click_config_onto_window(s_menu_layer, window);
   app_touch_navigation_enable(true);  // opt into system touch nav
 #endif
 
-  /* Status layer */
+  /* Header last of the two, so it paints over the MenuLayer's
+     top edge rather than under it */
+  s_header_layer = layer_create(GRect(0, 0, bounds.size.w, HEADER_HEIGHT));
+  layer_set_update_proc(s_header_layer, header_update_proc);
+  layer_add_child(root, s_header_layer);
+
+  /* Status layer — centred in what is left below the header */
+  int16_t body_h = bounds.size.h - HEADER_HEIGHT;
   s_status_layer = text_layer_create(
-    GRect(SIDE_PAD * 2, bounds.size.h / 3,
+    GRect(SIDE_PAD * 2, HEADER_HEIGHT + body_h / 3,
           bounds.size.w - SIDE_PAD * 4, 80));
   text_layer_set_font(s_status_layer, s_font_name);
   text_layer_set_text_alignment(s_status_layer, GTextAlignmentCenter);
@@ -330,8 +366,10 @@ static void window_load(Window *window) {
 static void window_unload(Window *window) {
   menu_layer_destroy(s_menu_layer);
   text_layer_destroy(s_status_layer);
+  layer_destroy(s_header_layer);
   s_menu_layer   = NULL;
   s_status_layer = NULL;
+  s_header_layer = NULL;
 
   /* Unload custom fonts */
   fonts_unload_custom_font(s_font_name);
@@ -365,6 +403,12 @@ void list_window_sync_selection(void) {
   if (state->selected_index >= state->count) return;
   MenuIndex idx = MenuIndex(0, state->selected_index);
   menu_layer_set_selected_index(s_menu_layer, idx, MenuRowAlignCenter, false);
+}
+
+void list_window_theme_changed(void) {
+  if (!s_window) return;
+  apply_theme();
+  if (s_menu_layer) layer_mark_dirty(menu_layer_get_layer(s_menu_layer));
 }
 
 void list_window_destroy(void) {

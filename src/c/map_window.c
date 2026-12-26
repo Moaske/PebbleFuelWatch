@@ -13,6 +13,7 @@
 
 #include <pebble.h>
 #include "station.h"
+#include "theme.h"
 #include "list_window.h"
 #include "map_window.h"
 #include "gauge_window.h"
@@ -187,14 +188,10 @@ static GPoint proj_point(Proj *p, int32_t lat_e6, int32_t lon_e6) {
    Shared chrome
 ---------------------------------------------------------- */
 static void draw_title_bar(GContext *ctx, GRect bounds, const char *title) {
-#ifdef PBL_COLOR
-  graphics_context_set_fill_color(ctx, GColorCobaltBlue);
-#else
-  graphics_context_set_fill_color(ctx, GColorBlack);
-#endif
+  graphics_context_set_fill_color(ctx, theme_header_bg());
   graphics_fill_rect(ctx, GRect(0, 0, bounds.size.w, MAP_PAD_TOP),
                      0, GCornerNone);
-  graphics_context_set_text_color(ctx, GColorWhite);
+  graphics_context_set_text_color(ctx, theme_header_fg());
   graphics_draw_text(ctx, title,
     fnt(s_font_header, FONT_KEY_GOTHIC_14_BOLD),
     GRect(SIDE_PAD, HDR_TEXT_Y, bounds.size.w - SIDE_PAD * 2, MAP_PAD_TOP),
@@ -203,26 +200,22 @@ static void draw_title_bar(GContext *ctx, GRect bounds, const char *title) {
 
 static void draw_station_dot(GContext *ctx, GPoint pt,
                              const char *label, uint8_t r) {
-  /* White halo keeps the dot readable over any tile content */
-  graphics_context_set_fill_color(ctx, GColorWhite);
+  /* A halo in the page colour keeps the dot readable over any
+     tile content, light or dark */
+  graphics_context_set_fill_color(ctx, theme_bg());
   graphics_fill_circle(ctx, pt, r + 2);
 
-#ifdef PBL_COLOR
-  graphics_context_set_fill_color(ctx,   GColorCobaltBlue);
-  graphics_context_set_stroke_color(ctx, GColorCobaltBlue);
-#else
-  graphics_context_set_fill_color(ctx,   GColorBlack);
-  graphics_context_set_stroke_color(ctx, GColorBlack);
-#endif
+  graphics_context_set_fill_color(ctx,   theme_marker());
+  graphics_context_set_stroke_color(ctx, theme_marker());
   graphics_fill_circle(ctx, pt, r);
   graphics_draw_circle(ctx, pt, r + 3);
 
   GRect label_rect = GRect(pt.x - LABEL_W/2,
                            pt.y - r - LABEL_OFFSET_Y - LABEL_H,
                            LABEL_W, LABEL_H);
-  graphics_context_set_fill_color(ctx, GColorWhite);
+  graphics_context_set_fill_color(ctx, theme_bg());
   graphics_fill_rect(ctx, label_rect, 0, GCornerNone);
-  graphics_context_set_text_color(ctx, GColorBlack);
+  graphics_context_set_text_color(ctx, theme_fg());
   graphics_draw_text(ctx, label,
     fonts_get_system_font(FONT_KEY_GOTHIC_14),
     label_rect,
@@ -240,11 +233,11 @@ static void draw_detail(GContext *ctx, GRect bounds, Station *stn) {
   int16_t   avail = w - SIDE_PAD * 2;
   int16_t   y     = MAP_PAD_TOP + 4;
 
-  graphics_context_set_fill_color(ctx, GColorWhite);
+  graphics_context_set_fill_color(ctx, theme_bg());
   graphics_fill_rect(ctx, bounds, 0, GCornerNone);
   draw_title_bar(ctx, bounds, stn->name);
 
-  graphics_context_set_text_color(ctx, GColorBlack);
+  graphics_context_set_text_color(ctx, theme_fg());
 
   /* --- Address: bold, measured so it wraps to as many lines as fit ---
      The cap is derived from what is left once the two value rows and
@@ -271,11 +264,7 @@ static void draw_detail(GContext *ctx, GRect bounds, Station *stn) {
   y += addr_size.h + 4;
 
   /* --- Separator --- */
-#ifdef PBL_COLOR
-  graphics_context_set_stroke_color(ctx, GColorLightGray);
-#else
-  graphics_context_set_stroke_color(ctx, GColorBlack);
-#endif
+  graphics_context_set_stroke_color(ctx, theme_separator());
   graphics_draw_line(ctx, GPoint(SIDE_PAD, y), GPoint(w - SIDE_PAD, y));
   y += 4;
 
@@ -310,7 +299,7 @@ static void draw_detail(GContext *ctx, GRect bounds, Station *stn) {
   int16_t value_dy = (ROW_H - ps.h) / 2; if (value_dy < 0) value_dy = 0;
   int16_t value_x  = SIDE_PAD + label_w + gutter;
 
-  graphics_context_set_text_color(ctx, GColorBlack);
+  graphics_context_set_text_color(ctx, theme_fg());
 
   /* --- Fuel type / price --- */
   graphics_draw_text(ctx, fuel_type_label(state->fuel_type), label_font,
@@ -333,11 +322,7 @@ static void draw_detail(GContext *ctx, GRect bounds, Station *stn) {
   char pos_buf[12];
   snprintf(pos_buf, sizeof(pos_buf), "%d/%d",
            state->selected_index + 1, state->count);
-#ifdef PBL_COLOR
-  graphics_context_set_text_color(ctx, GColorDarkGray);
-#else
-  graphics_context_set_text_color(ctx, GColorBlack);
-#endif
+  graphics_context_set_text_color(ctx, theme_muted());
   graphics_draw_text(ctx, pos_buf,
     fnt(s_font_small, FONT_KEY_GOTHIC_14),
     GRect(SIDE_PAD, bounds.size.h - COUNTER_H, avail, COUNTER_H - 2),
@@ -358,7 +343,7 @@ static void canvas_update_proc(Layer *layer, GContext *ctx) {
     return;
   }
 
-  graphics_context_set_fill_color(ctx, GColorWhite);
+  graphics_context_set_fill_color(ctx, theme_bg());
   graphics_fill_rect(ctx, bounds, 0, GCornerNone);
 
   /* --- Tile backdrop ------------------------------------ */
@@ -366,12 +351,13 @@ static void canvas_update_proc(Layer *layer, GContext *ctx) {
     GRect tile_rect = GRect(MAP_PAD_SIDE, MAP_PAD_TOP,
                             bounds.size.w - MAP_PAD_SIDE * 2,
                             bounds.size.h - MAP_PAD_TOP - MAP_PAD_BOT);
-    /* 1-bit bitmaps take stroke_color for 1-bits, fill_color for 0-bits */
-    graphics_context_set_stroke_color(ctx, GColorBlack);
-    graphics_context_set_fill_color(ctx,   GColorWhite);
-#ifdef PBL_COLOR
+    /* A 1-bit bitmap maps bit 0 to black and bit 1 to white wherever
+       it is drawn: the context colours do not reach it on a colour
+       display, and the compositing modes that would invert it are
+       undefined there. Dark mode therefore inverts the pixels once,
+       on arrival, in create_bitmap_from_tile() — so by here the
+       bitmap is already the right way round on every platform. */
     graphics_context_set_compositing_mode(ctx, GCompOpAssign);
-#endif
     graphics_draw_bitmap_in_rect(ctx, s_tile_bitmap, tile_rect);
   }
 
@@ -384,20 +370,15 @@ static void canvas_update_proc(Layer *layer, GContext *ctx) {
   draw_station_dot(ctx, pb, stn->name, DOT_SELECTED);
 
   GPoint own = proj_point(&proj, state->own_lat_e6, state->own_lon_e6);
-  graphics_context_set_stroke_color(ctx, GColorWhite);
-  graphics_context_set_fill_color(ctx,   GColorWhite);
+  graphics_context_set_stroke_color(ctx, theme_bg());
+  graphics_context_set_fill_color(ctx,   theme_bg());
   graphics_fill_circle(ctx, own, DOT_OWN + 2);
   graphics_draw_line(ctx, GPoint(own.x - CROSSHAIR_ARM - 1, own.y),
                           GPoint(own.x + CROSSHAIR_ARM + 1, own.y));
   graphics_draw_line(ctx, GPoint(own.x, own.y - CROSSHAIR_ARM - 1),
                           GPoint(own.x, own.y + CROSSHAIR_ARM + 1));
-#ifdef PBL_COLOR
-  graphics_context_set_stroke_color(ctx, GColorRed);
-  graphics_context_set_fill_color(ctx,   GColorRed);
-#else
-  graphics_context_set_stroke_color(ctx, GColorBlack);
-  graphics_context_set_fill_color(ctx,   GColorBlack);
-#endif
+  graphics_context_set_stroke_color(ctx, theme_alert());
+  graphics_context_set_fill_color(ctx,   theme_alert());
   graphics_fill_circle(ctx, own, DOT_OWN);
   graphics_draw_line(ctx, GPoint(own.x - CROSSHAIR_ARM, own.y),
                           GPoint(own.x + CROSSHAIR_ARM, own.y));
@@ -519,17 +500,28 @@ static void create_bitmap_from_tile(const uint8_t *buf, size_t len) {
   GBitmap *bmp = gbitmap_create_blank(GSize(w, h), GBitmapFormat1Bit);
   if (!bmp) { APP_LOG(APP_LOG_LEVEL_ERROR, "Bitmap alloc failed"); return; }
 
+  /* Invert here rather than at draw time. The JS packs paper as 1
+     and ink as 0; flipping every bit turns the map into light ink on
+     a dark page, which is what dark mode wants. Doing it once on
+     arrival keeps all four platforms identical and needs nothing
+     from the compositing mode. */
+  const bool invert = theme_dark();
+
   uint8_t  *dst        = gbitmap_get_data(bmp);
   uint16_t  dst_stride = gbitmap_get_bytes_per_row(bmp);
   for (int y = 0; y < h; y++) {
-    memset(dst + (size_t)y * dst_stride, 0, dst_stride);
-    memcpy(dst + (size_t)y * dst_stride,
-           px  + (size_t)y * src_stride,
-           src_stride);
+    uint8_t       *drow = dst + (size_t)y * dst_stride;
+    const uint8_t *srow = px  + (size_t)y * src_stride;
+    memset(drow, 0, dst_stride);
+    if (invert) {
+      for (int b = 0; b < src_stride; b++) drow[b] = (uint8_t)(~srow[b]);
+    } else {
+      memcpy(drow, srow, src_stride);
+    }
   }
   s_tile_bitmap = bmp;
-  APP_LOG(APP_LOG_LEVEL_INFO, "Tile bitmap %dx%d, heap=%d",
-          w, h, (int)heap_bytes_free());
+  APP_LOG(APP_LOG_LEVEL_INFO, "Tile bitmap %dx%d%s, heap=%d",
+          w, h, invert ? " inverted" : "", (int)heap_bytes_free());
 }
 
 /* ----------------------------------------------------------
@@ -551,8 +543,10 @@ static void window_load(Window *window) {
   text_layer_set_text_alignment(s_loading_layer, GTextAlignmentCenter);
   text_layer_set_font(s_loading_layer, fnt(s_font_small, FONT_KEY_GOTHIC_14));
   text_layer_set_background_color(s_loading_layer, GColorClear);
+  text_layer_set_text_color(s_loading_layer, theme_fg());
   layer_add_child(root, text_layer_get_layer(s_loading_layer));
 
+  window_set_background_color(window, theme_bg());
   window_set_click_config_provider(window, click_config_provider);
 }
 
@@ -564,6 +558,9 @@ static void window_appear(Window *window) {
     gbitmap_destroy(s_tile_bitmap);
     s_tile_bitmap = NULL;
   }
+  /* The setting may have changed while we were on another window */
+  window_set_background_color(window, theme_bg());
+  text_layer_set_text_color(s_loading_layer, theme_fg());
   /* Detail never shows the overlay, but the tile is already on its way */
   layer_set_hidden(text_layer_get_layer(s_loading_layer), true);
   send_map_request();
